@@ -26,13 +26,14 @@ executions write the same bytes.
 | v1: faster search + 460M-node staged driver | 16, 19, 19, 20, 18, 19, 20, 19, 19, 20 | 691,184 |
 | v2: incremental writes, floor before hunt, faster phase 1 | 16, 19, 19, 20, 18, 19, 20, 19, 19, 20 | 691,184 |
 | v3: short-circuit phase-1 distance, 500M-node budget | 16, 19, 19, 20, 18, 19, 20, 19, 19, 20 | 691,184 |
+| v4: solving in rotated frames, 500M-node budget | 16, 19, 16, 15, 17, 19, 16, 19, 19, 19 | 774,055 |
 
 Score per cube: 200 + 800 × min(1, par/moves)² when solved, 0 otherwise;
 total = 1,000 × mean over the 10 cubes.
 
 Two extra sets drawn from seeds of our own (L 16–18, par = L − 2) are kept as
-regression sets: v2 scores 672,180 on the first (v1: 659,509) and 775,459 on
-the second (v1: 775,459). See CHANGES.md.
+regression sets: v4 scores 715,847 on the first (v3: 672,180) and 786,685 on
+the second (v3: 775,459). See CHANGES.md.
 
 ## Local run
 
@@ -43,4 +44,4 @@ MAKEFUN_OUTPUT_DIR=out MAKEFUN_REFERENCE_DIR=<kit>/practice/reference \
   MAKEFUN_SCORES_DIR=scores node <kit>/program/scorer/score.ts
 ```
 
-Repo size limit is 1 MiB; this entry is about 51 KB.
+Repo size limit is 1 MiB; this entry is about 68 KB.
