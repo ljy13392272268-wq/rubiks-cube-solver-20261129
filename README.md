@@ -7,8 +7,9 @@ with the search rewritten in `fast.mjs`: pruning tables built by pointer BFS,
 a third admissible phase-1 table over (corner twist, edge flip), an exact
 distance table for states within six moves of the phase-2 subgroup, and a
 node-counted driver that buys a 20-move floor for every cube first, rescues any
-cube the floor missed, and only then spends the rest of a fixed 470M-node
-budget hunting for 19s and 18s.
+cube the floor missed, hunts 19s and 16s in rotated frames, and spends what is
+left on a base-frame deepening that serves the cubes with no answer under 20
+before the cubes that already have one.
 
 Every answer is written to disk the moment it exists (and every cube is
 answered in format before the first search starts), so a run killed by the wall
@@ -27,13 +28,17 @@ executions write the same bytes.
 | v2: incremental writes, floor before hunt, faster phase 1 | 16, 19, 19, 20, 18, 19, 20, 19, 19, 20 | 691,184 |
 | v3: short-circuit phase-1 distance, 500M-node budget | 16, 19, 19, 20, 18, 19, 20, 19, 19, 20 | 691,184 |
 | v4: solving in rotated frames, 500M-node budget | 16, 19, 16, 15, 17, 19, 16, 19, 19, 19 | 774,055 |
+| v5: v4 + the deepening's floor before its hunt | 16, 19, 16, 15, 17, 19, 16, 19, 19, 19 | 774,055 |
 
 Score per cube: 200 + 800 × min(1, par/moves)² when solved, 0 otherwise;
 total = 1,000 × mean over the 10 cubes.
 
-Two extra sets drawn from seeds of our own (L 16–18, par = L − 2) are kept as
-regression sets: v4 scores 715,847 on the first (v3: 672,180) and 786,685 on
-the second (v3: 775,459). See CHANGES.md.
+Four extra sets drawn from seeds of our own (L 16–18, par = L − 2) are kept as
+regression sets. v4 scores 715,847 on the first (v3: 672,180), 786,685 on the
+second (v3: 775,459), 716,785 on the third and 745,073 on the fourth; v5 keeps
+715,847, 786,685 and 745,073 and takes the third from 716,785 to 722,317 (set 3
+i009, 20 → 19). Two further holdout sets (698,075 and 739,359) are equal under
+both. See CHANGES.md.
 
 ## Local run
 

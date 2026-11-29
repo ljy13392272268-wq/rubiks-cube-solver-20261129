@@ -1,4 +1,5 @@
-// rubiks-cube-solver-01 entry, v4: the two-phase search of fast.mjs, run in rotational frames.
+// rubiks-cube-solver-01 entry, v5: the v4 frame portfolio, with the deepening's budget spent on the cubes that have
+// nothing before it is spent on the cubes that already do.
 //
 // v3 measured the wall of one frame exactly: a phase-1 pass to depth 14 costs about 870M nodes, because the tree's
 // bulge is the set of 8-move paths whose end is within six of the phase-2 subgroup -- and that set is exactly what the
@@ -14,11 +15,19 @@
 // probe predicts it -- the d2 lower bound over the phase-1 walk is 17 in all 24 frames -- so the driver samples one
 // frame from each group and lets the search answer.
 //
+// v5 changes one thing. On a fresh set (set 3, never used for tuning) the sweep spent 84M on each of two cubes whose
+// every swept frame is dead (i006, i009, both left at 20), and the deepening that follows then had 108M for the other
+// eight, which it spent in id order on i001-i004 -- all already at 18 or 19 -- and never reached i009, whose only short
+// answer lives in the base frame: 19 at 17.8M nodes there, confirmed by a single-cube replay. v3 finds that 19 because
+// its whole budget is the base frame; v4 lost it. So the deepening now walks the cubes still above 19 first, one arm
+// each, and only then the rest in id order. On practice, set 1, set 2 and set 4 every arm the reorder moves still lands
+// where it did, and all four keep their v4 score; set 3 gains i009's 19 (712,000 -> 767,313, set 716,785 -> 722,317).
+//
 // The frames come from rot.mjs, derived from facelet geometry and checked at load time (r(S . m) = r(S) . r(m) for all
 // 18 moves; a rotated solved cube is solved). A solution found in frame r is mapped back through r^-1 and replayed on
 // the original cube before it is kept, so a wrong frame cannot be scored.
 //
-// The driver keeps every guarantee v2/v3 had: empty answer files before the first search and a write on every
+// The driver keeps every guarantee v2/v3/v4 had: empty answer files before the first search and a write on every
 // improvement, floor before hunt, node-counted cutoffs only, replay before keep, and one fixed budget for the run.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -169,8 +178,19 @@ for (const c of cubes) {
 // The deepening last, so that the arms above are not starved: one long arm in the base frame, the same place v3 spent
 // its whole budget, for every cube the sweep could not bring under 19. This is what reaches a depth-14 answer on a cube
 // whose frames are all dead (set 2's i002 answers 15 at 26.5M in frame 0 and in no other frame).
+//
+// The floor first. A cube still above 19 has no answer at all below 20, so its arm is worth more than a deepening arm
+// on a cube that already has 18 or 19: measured on the five sets, an arm here bought set 3 i009's 19 at 17.8M while the
+// same nodes spent on an 18/19 cube bought nothing on four of the five sets. v4 walked the cubes in id order and on
+// set 3 ran out of budget before i009; this order keeps that from happening at the cost of nothing measured elsewhere
+// (on practice, set 1, set 2 and set 4 every cube still gets exactly the arm it got in v4).
 const D_BUDGET = 200_000_000;
-for (const c of cubes) {
+const deepest = [...cubes].sort((a, b) => {
+  const la = (best.get(a.id) ?? []).length;
+  const lb = (best.get(b.id) ?? []).length;
+  return (la > TARGET ? 0 : 1) - (lb > TARGET ? 0 : 1) || (a.id < b.id ? -1 : 1);
+});
+for (const c of deepest) {
   if (atMost(c.id, 16)) continue;
   const cap = Math.min(D_NODES, D_BUDGET - (perStage.D ?? 0), TOTAL_NODES - spent);
   if (cap < 1_000_000) break;
