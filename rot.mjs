@@ -146,3 +146,34 @@ export function verify(samples = 10) {
   }
   return true;
 }
+
+/** The inverse of a cube state: position i holds the cubie that was at position i in the inverse permutation. */
+export function invertCube(g) {
+  const h = new Cube();
+  const invcp = new Array(8);
+  for (let j = 0; j < 8; j++) invcp[g.cp[j]] = j;
+  for (let i = 0; i < 8; i++) {
+    const j = invcp[i];
+    h.cp[i] = j;
+    h.co[i] = (3 - g.co[j]) % 3;
+  }
+  const invep = new Array(12);
+  for (let j = 0; j < 12; j++) invep[g.ep[j]] = j;
+  for (let i = 0; i < 12; i++) {
+    const j = invep[i];
+    h.ep[i] = j;
+    h.eo[i] = (2 - g.eo[j]) % 2;
+  }
+  return h;
+}
+
+/** The inverse move sequence: reversed order, each move inverted (quarter turns swap, half turns stay). */
+export function invertMoves(moves) {
+  const out = [];
+  for (let i = moves.length - 1; i >= 0; i--) {
+    const m = moves[i];
+    const f = (m / 3) | 0, p = m % 3;
+    out.push(f * 3 + (p === 1 ? 1 : 2 - p));
+  }
+  return out;
+}
