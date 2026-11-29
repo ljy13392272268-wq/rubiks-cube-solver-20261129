@@ -10,13 +10,22 @@
 //      one or two moves, and a bound one move short costs about a factor of the branching factor.
 //
 // So this module keeps the coordinates and the four phase-2/phase-1 pruning tables, and adds
-//   - phase-1 pruning on the full slice permutation (FRtoBR, 11880) instead of the slice set: twist x FRtoBR and
-//     flip x FRtoBR, still taken as a max, which is admissible (both are relaxations of "reach the subgroup") and
-//     much tighter; the old tables can be kept and folded into the same max for a little more;
+//   - a third admissible phase-1 table over (corner twist, edge flip), folded into the same max;
+//   - an exact distance table for every state within six moves of the phase-2 subgroup: the 16M-slot direct-mapped
+//     table buildNear fills covers that ball completely, so a state hashing to an empty slot is farther than six,
+//     and one that hits is at least the stored distance away. Phase 1's bound is exact wherever the remaining depth
+//     is at most six, which is where the tree bulges;
 //   - one phase-1 walk with the depth cap as an argument, pruned by the best total length found so far, so a pass
 //     stops as soon as nothing under it can beat what is already in hand;
 //   - leaves evaluated with the phase-2 coordinates replayed from the path, and skipped before any phase-2 work when
 //     their phase-2 distance cannot fit under the best length.
+//
+// The pruning tables over the full slice permutation (twist x FRtoBR, flip x FRtoBR) were measured and dropped: they
+// are tighter, but building them takes about 15 s of the 60 s wall, and they do not pay that back.
+//
+// The phase-1 node loop below is written for speed rather than for options: the distance function is inlined with
+// its flags folded to constants, and the per-node statistics are counted only where they are free. It is otherwise
+// the same tree in the same order, node for node.
 //
 // Deterministic: every cutoff counts nodes, never the clock. A safety chain outside guarantees an answer.
 
@@ -264,7 +273,7 @@ function pruningTable2(A, na, B, nb, moves) {
 }
 
 /** Builds every table once. */
-export function initTables({ big = false, old = true, tf = true, build = true } = {}) {
+export function initTables({ old = true, tf = true, build = true } = {}) {
   if (T.ready) return;
   if (build) {
     T.twist = moveTable(true, 'twist', N_TWIST);
@@ -309,11 +318,6 @@ export function initTables({ big = false, old = true, tf = true, build = true } 
   if (tf) {
     T.twistFlip = pruningTable2(T.twist, N_TWIST, T.flip, N_FLIP, all);
   }
-  if (big) {
-    // twist x FRtoBR and flip x FRtoBR: the slice set *and* the order of the slice edges, a much tighter bound
-    T.twistFR = pruningTable2(T.twist, N_TWIST, T.FRtoBR, N_FRtoBR, all);
-    T.flipFR = pruningTable2(T.flip, N_FLIP, T.FRtoBR, N_FRtoBR, all);
-  }
   T.sliceURFtoDLFParity = pruningTable2(T.URFtoDLF, N_URFtoDLF, T.permParity, N_SLICE2 * 2, MOVES2);
   T.sliceURtoDFParity = pruningTable2(T.URtoDF, N_URtoDF, T.permParity, N_SLICE2 * 2, MOVES2);
   T.ready = true;
@@ -331,7 +335,7 @@ export function initTables({ big = false, old = true, tf = true, build = true } 
 
 const NEAR_BITS = 24;
 const NEAR_RADIUS = 6;
-const NEAR_SIZE = 1 << NEAR_BITS;
+const NEAR_SIZE = 2 ** NEAR_BITS;
 const NEAR_MASK = NEAR_SIZE - 1;
 T.near = null;
 
@@ -378,10 +382,6 @@ let best = null;
 let stop = false;
 let d1cap = 12;
 let cutAtG1 = 1;
-let useBig = 0;
-let useOld = 1;
-let useTF = 1;
-let useNear = 0;
 
 // the scramble's phase-2 coordinates, replayed from the path at a leaf
 let u0 = 0;
@@ -389,32 +389,6 @@ let f0 = 0;
 let p0 = 0;
 let ul0 = 0;
 let df0 = 0;
-
-function dist1(twist, flip, fr) {
-  let v = 0;
-  if (useBig) {
-    const a = T.twistFR[twist * N_FRtoBR + fr];
-    if (a > v) v = a;
-    const b = T.flipFR[flip * N_FRtoBR + fr];
-    if (b > v) v = b;
-  } else if (useOld) {
-    const slice = (fr / 24) | 0;
-    const a = T.sliceTwist[twist * N_SLICE1 + slice];
-    if (a > v) v = a;
-    const b = T.sliceFlip[flip * N_SLICE1 + slice];
-    if (b > v) v = b;
-  }
-  if (useTF) {
-    const c = T.twistFlip[twist * N_FLIP + flip];
-    if (c > v) v = c;
-  }
-  if (useNear && v < NEAR_RADIUS + 1) {
-    const nv = T.near[hash3(twist, flip, (fr / 24) | 0)];
-    const lb = nv === 0 ? NEAR_RADIUS + 1 : nv - 1;
-    if (lb > v) v = lb;
-  }
-  return v;
-}
 
 function dist2(urtodf, urftodlf, frtobr, parity) {
   const a = T.sliceURtoDFParity[(N_SLICE2 * urtodf + frtobr) * 2 + parity];
@@ -476,16 +450,30 @@ function leafEval(depth) {
 }
 
 function phase1(depth, flip, twist, fr, last) {
-  ST.p1++;
-  ST.depth[depth]++;
   if (++nodes > nodeLimit) {
     stop = true;
     return;
   }
-  const d = dist1(twist, flip, fr);
-  if (depth + d >= bestLen) return; // even the shortest completion cannot beat the best so far
-  if (d > d1cap - depth) return; // cannot reach the subgroup within this pass's depth
+  const slice = (fr / 24) | 0;
+  const tt = twist * N_SLICE1, ff = flip * N_SLICE1;
+  let d = T.sliceTwist[tt + slice];
+  const b1 = T.sliceFlip[ff + slice];
+  if (b1 > d) d = b1;
+  const b2 = T.twistFlip[(twist << 11) + flip];
+  if (b2 > d) d = b2;
+  if (d < NEAR_RADIUS + 1) {
+    let h = Math.imul(twist, 0x9e3779b1) ^ Math.imul(flip, 0x85ebca77) ^ Math.imul(slice, 0xc2b2ae3d);
+    h ^= h >>> 15;
+    h = Math.imul(h, 0x2545f491);
+    h ^= h >>> 13;
+    const nv = T.near[h & NEAR_MASK];
+    const lb = nv === 0 ? NEAR_RADIUS + 1 : nv - 1;
+    if (lb > d) d = lb;
+  }
+  if (depth + d >= bestLen) return;
+  if (d > d1cap - depth) return;
   if (d === 0) {
+    ST.p1++;
     if (depth === 0 || !IN_MOVES2[path[depth - 1]]) leafEval(depth);
     if (stop) return;
     if (cutAtG1) return;
@@ -493,10 +481,11 @@ function phase1(depth, flip, twist, fr, last) {
   if (depth >= d1cap || depth + 1 >= bestLen) return;
   const next = NEXT1[last];
   const n = next.length;
+  const bf = flip * 18, bt = twist * 18, br = fr * 18;
   for (let k = 0; k < n; k++) {
     const m = next[k];
     path[depth] = m;
-    phase1(depth + 1, T.flip[flip * 18 + m], T.twist[twist * 18 + m], T.FRtoBR[fr * 18 + m], (m / 3) | 0);
+    phase1(depth + 1, T.flip[bf + m], T.twist[bt + m], T.FRtoBR[br + m], (m / 3) | 0);
     if (stop) return;
   }
 }
@@ -507,13 +496,9 @@ function phase1(depth, flip, twist, fr, last) {
  * {moves, nodes}
  */
 export function solve(cube, opts = {}) {
-  const { maxLength = 22, nodes: cap = Infinity, d1max = 15, first = false, mode = 'd1', cut = 1, big = 0, old = 1, tf = 1, near = 0, initLen = 0, gap = 5 } = opts;
-  initTables({ big: !!big, old: !!old, tf: !!tf });
-  if (near && !T.near) buildNear();
-  useBig = big ? 1 : 0;
-  useOld = old ? 1 : 0;
-  useTF = tf ? 1 : 0;
-  useNear = near ? 1 : 0;
+  const { maxLength = 22, nodes: cap = Infinity, d1max = 15, first = false, mode = 'd1', cut = 1, initLen = 0, gap = 5 } = opts;
+  initTables();
+  if (!T.near) buildNear();
   cutAtG1 = cut;
   d1cap = d1max;
 

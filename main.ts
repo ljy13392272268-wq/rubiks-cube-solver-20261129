@@ -1,13 +1,23 @@
-// rubiks-cube-solver-01 entry, v1.
+// rubiks-cube-solver-01 entry, v2.
 //
 // Two-phase (Kociemba) search as cubejs 1.3.2 implements it -- see NOTICE -- with the search itself rewritten in
 // fast.mjs: pruning tables built by a pointer BFS instead of a full scan per level, a third admissible phase-1
 // table over (corner twist, edge flip), an exact distance table for every state within six moves of the phase-2
 // subgroup, and a node-counted driver that spends one fixed budget over the ten cubes in widening rounds.
 //
-// v0 (the kit's solver: first solution of at most 20 moves, then one 10M-node best pass) scored 665,843 on the
-// practice set for 203M nodes. This entry keeps the same guaranteed 20-move floor and spends the rest of the budget
-// on the cheap 19s and 18s; see CHANGES.md for the measured numbers.
+// v1 scored 691,184 on the practice set for 460M nodes. v2 keeps that score and changes what the run does with its
+// wall time:
+//
+//   1. Every improvement is written to /output/<id>/solution.txt the moment it exists, and every cube is answered
+//      in format (an empty move string) before the first search starts. A run killed at any point after its first
+//      search leaves ten valid files behind; a run killed at 59 s keeps everything it had already found. v1 wrote
+//      all ten files only after the last cube was solved, so a kill at 59 s scored zero.
+//   2. The floor comes before the hunt: stage C (a long second attempt at 20 moves for any cube stage A could not
+//      reach 20) now runs before stage B spends the budget on 19s. In v1 a hard draw could reach stage C with an
+//      empty budget and come back at 22, which costs about 80 points, more than any 19 is worth.
+//   3. Phase 1 is faster per node: the distance function is inlined into the search with its flags folded to
+//      constants, and the per-node statistics writes are gone. Same tree, same node counts, about 1.13x the nodes
+//      per second end to end (1.17x-1.29x on an isolated search), which is where the wall-clock margin comes from.
 //
 // Deterministic: every cutoff counts search nodes and every decision is a function of those counts, never of the
 // clock, so two executions write the same bytes. Each candidate solution is replayed on its cube before it is kept,
@@ -21,17 +31,17 @@ const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 // One fixed budget for the whole run, and the caps that divide it. Stage A buys the 20-move floor for every cube,
-// which is worth more than any 19 this machine can find: a cube left at 21 loses about 40 points by itself.
-const TOTAL_NODES = 460_000_000;
+// which is worth more than any 19 this machine can find: a cube left at 21 loses about 40 points by itself, and one
+// left at 22 about 80. Stage C is the rescue that keeps a hard draw from ever reaching 22, and it runs before
+// stage B so the hunt can never starve it.
+const TOTAL_NODES = 470_000_000;
 const SAFETY_NODES = 3_000_000; // per cube, at most 22 moves: the floor nothing can fall through
-const A_NODES = 45_000_000; // per cube, first solution of at most 20 moves
+const A_NODES = 48_000_000; // per cube, first solution of at most 20 moves
+const C_NODES = 150_000_000; // per cube still above 20, the rescue attempt at 20
 const B_NODES = 35_000_000; // per cube, best solution of at most 19 moves found in that many nodes
-const C_NODES = 70_000_000; // per cube still above 20, second attempt at 20
 const D_NODES = 70_000_000; // per cube still above 19, last push at 19
+const E_NODES = 30_000_000; // per cube at exactly 19, a push at 18
 const TARGET = 19;
-
-initTables({ tf: true });
-buildNear();
 
 const cubes = readdirSync(I)
   .sort()
@@ -46,11 +56,25 @@ let spent = 0;
 let stage = 'A';
 const perStage = {};
 
+/** Writes one cube's answer. Called on every improvement, so a run that dies keeps everything it has. */
+const publish = (id, moves) => {
+  mkdirSync(join(O, id), { recursive: true });
+  writeFileSync(join(O, id, 'solution.txt'), moves.map(moveName).join(' ') + '\n');
+};
+
+// Every cube is answered in format before the tables are even built: an empty move string is a well-formed
+// solution.txt (it simply solves nothing), so even a run killed in its opening seconds leaves ten readable answer
+// files instead of none.
+for (const { id } of cubes) publish(id, []);
+
+initTables();
+buildNear();
+
 /** Runs one search inside the global budget; keeps its answer only if replaying it solves the cube. */
 const attempt = (cube, opts) => {
   const cap = Math.min(opts.nodes, TOTAL_NODES - spent);
   if (cap <= 0) return null;
-  const r = solve(cube, { ...opts, nodes: cap, near: 1, tf: 1 });
+  const r = solve(cube, { ...opts, nodes: cap });
   spent += r.nodes;
   perStage[stage] = (perStage[stage] ?? 0) + r.nodes;
   if (!r.moves) return null;
@@ -59,33 +83,38 @@ const attempt = (cube, opts) => {
 
 const keep = (id, moves, maxLen) => {
   const cur = best.get(id);
-  if (moves && moves.length <= maxLen && (!cur || moves.length < cur.length)) best.set(id, moves);
+  if (moves && moves.length <= maxLen && (!cur || moves.length < cur.length)) {
+    best.set(id, moves);
+    publish(id, moves);
+  }
 };
 
-// Stage A: the floor. 22 moves for every cube first, so nothing can come back empty, then 20 moves for every cube:
-// a cube left at 22 loses about 80 points by itself, far more than any 19 is worth, so this comes first.
+// Stage A0: 22 moves for every cube first, so nothing can come back empty, then A: 20 moves for every cube.
 stage = 'A0';
 for (const { id, cube } of cubes) keep(id, attempt(cube, { maxLength: 22, first: true, nodes: SAFETY_NODES }), 22);
+
 stage = 'A';
 for (const { id, cube } of cubes) keep(id, attempt(cube, { maxLength: 20, first: true, nodes: A_NODES }), 20);
 
-// Stage B: one best-mode sweep per cube. Best mode keeps hunting after it finds a 19, so a cube that is already at
-// 19 spends the rest of its cap looking for an 18, and a cube whose sweep finishes early (nothing shorter exists
-// inside the two-phase family for it) gives the rest of its cap back to the budget.
+// Stage C: the cubes stage A could not bring to 20 get a long attempt at 20 -- before stage B spends anything on
+// 19s. This is what keeps a hard draw (a cube that needs ~120M nodes for its first 20) off 22. It stops at the
+// first solution it finds, because the 19 hunt in stage B will search the same cube again anyway.
+stage = 'C';
+for (const { id, cube } of cubes) {
+  const cur = best.get(id);
+  if (!cur || cur.length <= 20) continue;
+  keep(id, attempt(cube, { maxLength: 20, first: true, nodes: C_NODES }), 20);
+}
+
+// Stage B: one best-mode sweep per cube. Best mode keeps hunting after it finds a 19, so a cube at 19 spends the
+// rest of its cap looking for an 18, and a cube whose sweep finds nothing shorter gives the rest back to the budget.
 stage = 'B';
 for (const { id, cube } of cubes) {
   keep(id, attempt(cube, { maxLength: TARGET, initLen: TARGET + 1, nodes: B_NODES }), TARGET);
 }
 
-// Stage C: cubes that stage A could not get to 20 get a longer, best-mode attempt, and stage D gives whatever is
-// still above 19 a last push. Together they are what keeps a hard draw from leaving a hole.
-stage = 'C';
-for (const { id, cube } of cubes) {
-  const cur = best.get(id);
-  if (!cur || cur.length <= 20) continue;
-  keep(id, attempt(cube, { maxLength: 20, initLen: 21, nodes: C_NODES }), 20);
-}
-
+// Stage D: whatever is still above 19 gets a second, longer attempt at 19; stage E spends what is left trying to
+// turn a 19 into an 18.
 stage = 'D';
 for (const { id, cube } of cubes) {
   const cur = best.get(id);
@@ -93,10 +122,14 @@ for (const { id, cube } of cubes) {
   keep(id, attempt(cube, { maxLength: TARGET, initLen: TARGET + 1, nodes: D_NODES }), TARGET);
 }
 
-for (const { id } of cubes) {
-  mkdirSync(join(O, id), { recursive: true });
-  writeFileSync(join(O, id, 'solution.txt'), (best.get(id) ?? []).map(moveName).join(' ') + '\n');
+stage = 'E';
+for (const { id, cube } of cubes) {
+  const cur = best.get(id);
+  if (!cur || cur.length !== TARGET) continue;
+  keep(id, attempt(cube, { maxLength: TARGET - 1, initLen: TARGET, nodes: E_NODES }), TARGET - 1);
 }
+
+for (const { id } of cubes) if (!best.has(id)) publish(id, []);
 if (process.env.MAKEFUN_TRACE) {
   console.error('perStage ' + JSON.stringify(perStage));
   console.error(`nodes=${spent} ` + cubes.map(({ id }) => `${id}:${(best.get(id) ?? []).length}`).join(' '));

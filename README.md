@@ -6,8 +6,13 @@ Kociemba's two-phase algorithm as cubejs 1.3.2 implements it (MIT, see NOTICE),
 with the search rewritten in `fast.mjs`: pruning tables built by pointer BFS,
 a third admissible phase-1 table over (corner twist, edge flip), an exact
 distance table for states within six moves of the phase-2 subgroup, and a
-node-counted driver that buys a 20-move floor for every cube first and then
-spends the rest of a fixed 460M-node budget hunting for 19s and 18s.
+node-counted driver that buys a 20-move floor for every cube first, rescues any
+cube the floor missed, and only then spends the rest of a fixed 470M-node
+budget hunting for 19s and 18s.
+
+Every answer is written to disk the moment it exists (and every cube is
+answered in format before the first search starts), so a run killed by the wall
+clock keeps everything it had already found.
 
 Deterministic: every search cutoff counts nodes, never the wall clock, so two
 executions write the same bytes.
@@ -19,9 +24,14 @@ executions write the same bytes.
 | house baseline two-phase 1.0.0 (first ≤ 22) | 21–22 | 564,967 |
 | v0: first ≤ 20 + 10M-node best pass | 16, 20, 20, 20, 19, 20, 20, 19, 20, 20 | 665,843 |
 | v1: faster search + 460M-node staged driver | 16, 19, 19, 20, 18, 19, 20, 19, 19, 20 | 691,184 |
+| v2: incremental writes, floor before hunt, faster phase 1 | 16, 19, 19, 20, 18, 19, 20, 19, 19, 20 | 691,184 |
 
 Score per cube: 200 + 800 × min(1, par/moves)² when solved, 0 otherwise;
 total = 1,000 × mean over the 10 cubes.
+
+Two extra sets drawn from seeds of our own (L 16–18, par = L − 2) are kept as
+regression sets: v2 scores 672,180 on the first (v1: 659,509) and 775,459 on
+the second (v1: 775,459). See CHANGES.md.
 
 ## Local run
 
@@ -32,4 +42,4 @@ MAKEFUN_OUTPUT_DIR=out MAKEFUN_REFERENCE_DIR=<kit>/practice/reference \
   MAKEFUN_SCORES_DIR=scores node <kit>/program/scorer/score.ts
 ```
 
-Repo size limit is 1 MiB; this entry is about 48 KB.
+Repo size limit is 1 MiB; this entry is about 51 KB.
