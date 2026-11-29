@@ -31,6 +31,7 @@ executions write the same bytes.
 | v4: solving in rotated frames, 500M-node budget | 16, 19, 16, 15, 17, 19, 16, 19, 19, 19 | 774,055 |
 | v5: v4 + the deepening's floor before its hunt | 16, 19, 16, 15, 17, 19, 16, 19, 19, 19 | 774,055 |
 | v6: v5 + the inverse-cube probe (I12/I13), deepening re-budgeted after it | 16, 17, 16, 15, 17, 16, 16, 18, 19, 17 | 822,408 |
+| v7: v6 + one depth-14 inverse arm (J14) for a cube the depth-13 pass leaves at 19 | 16, 17, 16, 15, 17, 16, 16, 18, 18, 17 | 828,887 |
 
 Score per cube: 200 + 800 × min(1, par/moves)² when solved, 0 otherwise;
 total = 1,000 × mean over the 10 cubes.
@@ -38,7 +39,7 @@ total = 1,000 × mean over the 10 cubes.
 Six extra sets drawn from seeds of our own (L 16–18, par = L − 2) are kept as
 regression sets: v5 scores 715,847 / 786,685 / 722,317 / 745,073 on sets 1–4 and
 698,075 / 739,359 on the holdouts 5–6; v6 scores 737,894 / 816,823 / 729,208 /
-750,034 / 698,075 / 745,053 — no set regresses. See CHANGES.md.
+750,034 / 698,075 / 745,053 — no set regresses. v7 scores the same on all six sets, byte-identical file for file (only practice i009 moves, 19 → 18). See CHANGES.md.
 
 ## Local run
 

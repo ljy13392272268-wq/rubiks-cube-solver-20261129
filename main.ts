@@ -1,4 +1,23 @@
-// rubiks-cube-solver-01 entry, v5: the v4 frame portfolio, with the deepening's budget spent on the cubes that have
+// rubiks-cube-solver-01 entry, v7: v6's inverse probe, plus one depth-14 inverse arm for a cube the depth-13 pass
+// leaves at 19, paid for out of the probe's own cap.
+//
+// v6 (round 6) added the inverse-cube probe: solving the inverse cube asks for a solution whose *last* moves are phase-2
+// moves, which is a different tree from every forward frame and much cheaper where it answers. Round 7 measured what it
+// still leaves. Three suggestions were on the table; all three were measured single-cube before anything was wired in.
+//   - A depth-12 inverse pass over frames 7/12/20/5 on the five cubes still at 17-19 answers nothing new: i010's 17
+//     fires in frames 7/12/5 and i002's in 12/20, but both cubes already have 17 from frame 15, and the three cubes
+//     above 17 stay where they are. Dead as a stage.
+//   - A depth-14 inverse arm turns out to be a different corner: on practice i009's 18 sits in the inverse of frame 2
+//     at 10.27M nodes (frame 0 at 35.58M; d1max 15 and 16, forward frame 0, and frames 1/3/7/15 dead at 50M). That is
+//     affordable, so it is wired in as the J14 arm: one frame, one cube, for whatever the depth-13 pass leaves at 19.
+//   - A second depth-12 pass after the depth-13 pass is the same measurement as the first bullet and buys nothing.
+// The J14 arm is paid for by the probe's own cap, 9M -> 8.2M. On the four sets traced the probe gives back 17.7-20.8M
+// (22-26 arms spending the whole cap, 0.8M each), more than the 11M the arm can spend, and the deepening stage ends with
+// 8-10M more than v6 gave it on three of them and unchanged on the fourth (which already sits at its own 200M cap). One
+// probe improvement in the seven sets sits above the new cap -- set 6's i002, 19 at 8.24M in frame 4 -- and it costs
+// nothing: that cube still finishes at 16 from another arm. Same 520M total, and no stage after the probe is worse off.
+//
+// v5: the v4 frame portfolio, with the deepening's budget spent on the cubes that have
 // nothing before it is spent on the cubes that already do.
 //
 // v3 measured the wall of one frame exactly: a phase-1 pass to depth 14 costs about 870M nodes, because the tree's
@@ -43,7 +62,7 @@ const TOTAL_NODES = 520_000_000;
 const A0_NODES = 3_000_000; // per cube, at most 22 moves: the floor nothing can fall through
 const A_NODES = 9_000_000; // per cube per group, the 20 floor (a first solution of at most 20 moves)
 const C_NODES = 60_000_000; // per cube still above 20, the rescue attempt at 20
-const P_NODES = 9_000_000; // per cube per group, the probe arm at 19 (one frame from each of the 3 axis groups)
+const P_NODES = 8_200_000; // per cube per group, the probe arm at 19 (one frame from each of the 3 axis groups)
 const D_NODES = 28_000_000; // per cube still above 18, the long attempt at 19 in the base frame
 const G_NODES = 28_000_000; // per cube still above 19, one more frame of the sweep, at 19
 const TARGET = 19;
@@ -218,6 +237,26 @@ for (const c of cubes) {
     const cap = Math.min(I13_NODES, I13_BUDGET - (perStage.I13 ?? 0), invRoom());
     if (cap < 1_000_000) break;
     invArm(c, r, { mode: 'single', d1max: 13, maxLength: TARGET, initLen: TARGET + 1, nodes: cap }, 'I13');
+  }
+}
+
+// The depth-14 inverse probe. The depth-13 pass is the last tree the two-phase side reaches for a cube stuck at 19, but
+// a solution's crossing depth moves with the frame, and depth 14 is a different corner: on practice i009's 18 sits in
+// the inverse of frame 2 at 10.27M nodes (frame 0 at 35.58M, every other frame tried dead at 50M). One arm, one frame,
+// for the cubes the depth-13 pass leaves at exactly 19, paid for out of the probe's own cap (9M -> 8.2M). Measured on
+// six further sets: 16 other cubes at 19 give nothing at 11M in two frames (32 arms), and three of those give nothing at
+// 40M across four frames either, so this is a cheap lottery ticket, not a general 19->18 machine -- it is kept because it
+// costs the stages after it nothing (the probe's saving pays for it on every set) and because a fresh set can hit it too.
+const J_FRAMES = [2];
+const J_NODES = 11_000_000;
+const J_BUDGET = 11_000_000;
+const jRoom = () => Math.min(J_BUDGET - (perStage.J14 ?? 0), TOTAL_NODES - spent);
+for (const c of cubes) {
+  if (best.get(c.id)?.length !== TARGET) continue;
+  for (const r of J_FRAMES) {
+    const cap = Math.min(J_NODES, jRoom());
+    if (cap < 1_000_000) break;
+    invArm(c, r, { mode: 'single', d1max: 14, maxLength: TARGET - 1, initLen: TARGET, nodes: cap }, 'J14');
   }
 }
 
