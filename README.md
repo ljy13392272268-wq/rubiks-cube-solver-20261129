@@ -7,9 +7,10 @@ with the search rewritten in `fast.mjs`: pruning tables built by pointer BFS,
 a third admissible phase-1 table over (corner twist, edge flip), an exact
 distance table for states within six moves of the phase-2 subgroup, and a
 node-counted driver that buys a 20-move floor for every cube first, rescues any
-cube the floor missed, hunts 19s and 16s in rotated frames, and spends what is
-left on a base-frame deepening that serves the cubes with no answer under 20
-before the cubes that already have one.
+cube the floor missed, hunts 19s and 16s in rotated frames, solves the *inverse*
+cube at depth 12 and then 13 (a solution whose first moves are phase-2 moves —
+a part of the tree the forward search reaches only through a much deeper
+phase-1 crossing), and spends what is left on a base-frame deepening.
 
 Every answer is written to disk the moment it exists (and every cube is
 answered in format before the first search starts), so a run killed by the wall
@@ -29,16 +30,15 @@ executions write the same bytes.
 | v3: short-circuit phase-1 distance, 500M-node budget | 16, 19, 19, 20, 18, 19, 20, 19, 19, 20 | 691,184 |
 | v4: solving in rotated frames, 500M-node budget | 16, 19, 16, 15, 17, 19, 16, 19, 19, 19 | 774,055 |
 | v5: v4 + the deepening's floor before its hunt | 16, 19, 16, 15, 17, 19, 16, 19, 19, 19 | 774,055 |
+| v6: v5 + the inverse-cube probe (I12/I13), deepening re-budgeted after it | 16, 17, 16, 15, 17, 16, 16, 18, 19, 17 | 822,408 |
 
 Score per cube: 200 + 800 × min(1, par/moves)² when solved, 0 otherwise;
 total = 1,000 × mean over the 10 cubes.
 
-Four extra sets drawn from seeds of our own (L 16–18, par = L − 2) are kept as
-regression sets. v4 scores 715,847 on the first (v3: 672,180), 786,685 on the
-second (v3: 775,459), 716,785 on the third and 745,073 on the fourth; v5 keeps
-715,847, 786,685 and 745,073 and takes the third from 716,785 to 722,317 (set 3
-i009, 20 → 19). Two further holdout sets (698,075 and 739,359) are equal under
-both. See CHANGES.md.
+Six extra sets drawn from seeds of our own (L 16–18, par = L − 2) are kept as
+regression sets: v5 scores 715,847 / 786,685 / 722,317 / 745,073 on sets 1–4 and
+698,075 / 739,359 on the holdouts 5–6; v6 scores 737,894 / 816,823 / 729,208 /
+750,034 / 698,075 / 745,053 — no set regresses. See CHANGES.md.
 
 ## Local run
 

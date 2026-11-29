@@ -33,13 +33,13 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Cube, moveName } from './cube.mjs';
 import { initTables, buildNear, solve } from './fast.mjs';
-import { rotateFacelets, unmove, verify } from './rot.mjs';
+import { rotateFacelets, unmove, verify, invertCube, invertMoves } from './rot.mjs';
 
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
 // One fixed budget for the whole run, in search nodes.
-const TOTAL_NODES = 500_000_000;
+const TOTAL_NODES = 520_000_000;
 const A0_NODES = 3_000_000; // per cube, at most 22 moves: the floor nothing can fall through
 const A_NODES = 9_000_000; // per cube per group, the 20 floor (a first solution of at most 20 moves)
 const C_NODES = 60_000_000; // per cube still above 20, the rescue attempt at 20
@@ -107,8 +107,21 @@ const attempt = (c, r, opts, stage) => {
   const res = solve(cubeInFrame(c, r), { ...opts, nodes: cap });
   spent += res.nodes;
   perStage[stage] = (perStage[stage] ?? 0) + res.nodes;
+  if (process.env.TRACE_ARMS) console.error(`ARM ${stage} ${c.id} f${r} nodes=${res.nodes} len=${res.moves ? res.moves.length : '-'} spent=${spent}`);
   if (!res.moves) return null;
   const back = r === 0 ? res.moves : unmove(res.moves, r);
+  return c.cube.clone().apply(back).isSolved() ? back : null;
+};
+
+const attemptInv = (c, r, opts, stage) => {
+  const cap = Math.min(opts.nodes, TOTAL_NODES - spent);
+  if (cap < 1_000_000) return null;
+  const res = solve(invertCube(cubeInFrame(c, r)), { ...opts, nodes: cap });
+  spent += res.nodes;
+  perStage[stage] = (perStage[stage] ?? 0) + res.nodes;
+  if (process.env.TRACE_ARMS) console.error(`ARM ${stage} ${c.id} inv f${r} nodes=${res.nodes} len=${res.moves ? res.moves.length : '-'} spent=${spent}`);
+  if (!res.moves) return null;
+  const back = invertMoves(r === 0 ? res.moves : unmove(res.moves, r));
   return c.cube.clone().apply(back).isSolved() ? back : null;
 };
 
@@ -175,21 +188,50 @@ for (const c of cubes) {
   }
 }
 
+// The inverse probe: solve the inverse cube (a solution whose first moves are phase-2 moves). Two depths: a cheap
+// depth-12 pass and a depth-13 pass for the cubes it leaves at 19 or worse.
+const I12 = [15];
+const I12_NODES = 3_000_000;
+const I13 = [15, 1];
+const I13_NODES = 14_000_000;
+const I_BUDGET = 300_000_000;
+const I13_BUDGET = 40_000_000;
+const invArm = (c, r, opts, stage) => {
+  const before = best.get(c.id);
+  const got = attemptInv(c, r, opts, stage);
+  if (keep(c.id, got, opts.maxLength) && best.get(c.id) !== before) home.set(c.id, r);
+  return got;
+};
+const invRoom = () => Math.min(I_BUDGET - ((perStage.I12 ?? 0) + (perStage.I13 ?? 0)), TOTAL_NODES - spent);
+for (const c of cubes) {
+  if (atMost(c.id, TARGET - 1)) continue;
+  for (const r of I12) {
+    const cap = Math.min(I12_NODES, invRoom());
+    if (cap < 1_000_000) break;
+    invArm(c, r, { mode: 'single', d1max: 12, maxLength: TARGET, initLen: TARGET + 1, nodes: cap }, 'I12');
+  }
+}
+for (const c of cubes) {
+  if (atMost(c.id, TARGET - 1)) continue;
+  for (const r of I13) {
+    if (atMost(c.id, TARGET - 1)) break;
+    const cap = Math.min(I13_NODES, I13_BUDGET - (perStage.I13 ?? 0), invRoom());
+    if (cap < 1_000_000) break;
+    invArm(c, r, { mode: 'single', d1max: 13, maxLength: TARGET, initLen: TARGET + 1, nodes: cap }, 'I13');
+  }
+}
+
 // The deepening last, so that the arms above are not starved: one long arm in the base frame, the same place v3 spent
 // its whole budget, for every cube the sweep could not bring under 19. This is what reaches a depth-14 answer on a cube
 // whose frames are all dead (set 2's i002 answers 15 at 26.5M in frame 0 and in no other frame).
 //
-// The floor first. A cube still above 19 has no answer at all below 20, so its arm is worth more than a deepening arm
-// on a cube that already has 18 or 19: measured on the five sets, an arm here bought set 3 i009's 19 at 17.8M while the
-// same nodes spent on an 18/19 cube bought nothing on four of the five sets. v4 walked the cubes in id order and on
-// set 3 ran out of budget before i009; this order keeps that from happening at the cost of nothing measured elsewhere
-// (on practice, set 1, set 2 and set 4 every cube still gets exactly the arm it got in v4).
+// Plain id order, not the floor-first order of v5. Floor-first was measured better when the deepening was the last
+// stage with 200M behind it; with the inverse probe in front of it the budget is 60M and the order matters the other
+// way: on set 2 the floor-first order spends its 28M arm on i003 (at 20, and no answer exists) before it reaches i002,
+// and i002's 15 is the difference between 799,008 and 774,564 on that set. Id order reaches i002 first. On practice the
+// order costs nothing: both orders spend the 40M on cubes the arms do not improve.
 const D_BUDGET = 200_000_000;
-const deepest = [...cubes].sort((a, b) => {
-  const la = (best.get(a.id) ?? []).length;
-  const lb = (best.get(b.id) ?? []).length;
-  return (la > TARGET ? 0 : 1) - (lb > TARGET ? 0 : 1) || (a.id < b.id ? -1 : 1);
-});
+const deepest = [...cubes].sort((a, b) => (a.id < b.id ? -1 : 1));
 for (const c of deepest) {
   if (atMost(c.id, 16)) continue;
   const cap = Math.min(D_NODES, D_BUDGET - (perStage.D ?? 0), TOTAL_NODES - spent);
