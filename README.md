@@ -3,8 +3,11 @@
 One program (`main.ts`, Node 22, no dependencies) answers all 10 cubes of a set
 in one run, writing `/output/<id>/solution.txt` for each. It uses Herbert
 Kociemba's two-phase algorithm as cubejs 1.3.2 implements it (MIT, see NOTICE),
-driven harder than the house baseline: first solution of at most 20 moves, then
-a fixed node-budgeted pass looking for a shorter one.
+with the search rewritten in `fast.mjs`: pruning tables built by pointer BFS,
+a third admissible phase-1 table over (corner twist, edge flip), an exact
+distance table for states within six moves of the phase-2 subgroup, and a
+node-counted driver that buys a 20-move floor for every cube first and then
+spends the rest of a fixed 460M-node budget hunting for 19s and 18s.
 
 Deterministic: every search cutoff counts nodes, never the wall clock, so two
 executions write the same bytes.
@@ -15,6 +18,7 @@ executions write the same bytes.
 |---|---|---|
 | house baseline two-phase 1.0.0 (first ≤ 22) | 21–22 | 564,967 |
 | v0: first ≤ 20 + 10M-node best pass | 16, 20, 20, 20, 19, 20, 20, 19, 20, 20 | 665,843 |
+| v1: faster search + 460M-node staged driver | 16, 19, 19, 20, 18, 19, 20, 19, 19, 20 | 691,184 |
 
 Score per cube: 200 + 800 × min(1, par/moves)² when solved, 0 otherwise;
 total = 1,000 × mean over the 10 cubes.
@@ -28,4 +32,4 @@ MAKEFUN_OUTPUT_DIR=out MAKEFUN_REFERENCE_DIR=<kit>/practice/reference \
   MAKEFUN_SCORES_DIR=scores node <kit>/program/scorer/score.ts
 ```
 
-Repo size limit is 1 MiB; this entry is about 25 KB.
+Repo size limit is 1 MiB; this entry is about 48 KB.
