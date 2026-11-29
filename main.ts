@@ -278,6 +278,24 @@ for (const c of deepest) {
   arm(c, 0, { maxLength: TARGET, initLen: TARGET + 1, nodes: cap }, 'D');
 }
 
+// K17, last: the only arm that costs nothing. A cube the stages above leave at 18 has a one-move-shorter answer that
+// lives at phase-1 depth 14 (round 9: i008's 17 at crossing depth 14), and a depth-14 pass *queried at maxLength 17* over
+// the first 20M nodes answers such a cube on 3 of 6 self-drawn sets (18 -> 16 twice, 18 -> 17 once). Run here, after
+// every other stage, it can only spend budget those stages did not use: on practice they use all 520M, so this arm never
+// runs there and the practice answers are byte-identical. Frame 4 is the frame the round-9 sweep found it firing in.
+const K_FRAMES = [4];
+const K_NODES = 20_000_000;
+for (const c of cubes) {
+  if (best.get(c.id)?.length !== 18) continue;
+  for (const r of K_FRAMES) {
+    const cap = Math.min(K_NODES, TOTAL_NODES - spent);
+    if (cap < 1_000_000) break;
+    const before = best.get(c.id);
+    arm(c, r, { mode: 'single', d1max: 14, maxLength: 17, initLen: 18, nodes: cap }, 'K17');
+    if (best.get(c.id) !== before) break;
+  }
+}
+
 for (const { id } of cubes) if (!best.has(id)) publish(id, []);
 if (process.env.MAKEFUN_TRACE) {
   console.error('perStage ' + JSON.stringify(perStage));
