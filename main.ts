@@ -1,11 +1,11 @@
-// rubiks-cube-solver-01 entry, v2.
+// rubiks-cube-solver-01 entry, v3.
 //
 // Two-phase (Kociemba) search as cubejs 1.3.2 implements it -- see NOTICE -- with the search itself rewritten in
 // fast.mjs: pruning tables built by a pointer BFS instead of a full scan per level, a third admissible phase-1
 // table over (corner twist, edge flip), an exact distance table for every state within six moves of the phase-2
 // subgroup, and a node-counted driver that spends one fixed budget over the ten cubes in widening rounds.
 //
-// v1 scored 691,184 on the practice set for 460M nodes. v2 keeps that score and changes what the run does with its
+// v1 scored 691,184 on the practice set for 460M nodes. v2 kept that score and changed what the run does with its
 // wall time:
 //
 //   1. Every improvement is written to /output/<id>/solution.txt the moment it exists, and every cube is answered
@@ -15,9 +15,14 @@
 //   2. The floor comes before the hunt: stage C (a long second attempt at 20 moves for any cube stage A could not
 //      reach 20) now runs before stage B spends the budget on 19s. In v1 a hard draw could reach stage C with an
 //      empty budget and come back at 22, which costs about 80 points, more than any 19 is worth.
-//   3. Phase 1 is faster per node: the distance function is inlined into the search with its flags folded to
-//      constants, and the per-node statistics writes are gone. Same tree, same node counts, about 1.13x the nodes
-//      per second end to end (1.17x-1.29x on an isolated search), which is where the wall-clock margin comes from.
+//
+// v3 keeps both and spends the wall time the faster phase-1 loop frees. The distance function is now a
+// short-circuit chain (fast.mjs): a node stops at the first table that already exceeds the pass limit, so the two
+// large tables are not touched for most of the nodes that get pruned. Same tree, same node counts, 1.20x the nodes
+// per second end to end on the practice set; the budget rises from 470M to 500M nodes, which keeps the practice
+// wall at about 27 s here (about 40 s on a CPU 1.5x slower) while spending 6% more search on the draws that need it.
+// The depth-14 work of round 3 (stronger tables, the 24 axis relabellings, the inverse cube) did not buy a 16-move
+// solution cheaply enough to change the driver -- see CHANGES.md and verify/ for the measurements.
 //
 // Deterministic: every cutoff counts search nodes and every decision is a function of those counts, never of the
 // clock, so two executions write the same bytes. Each candidate solution is replayed on its cube before it is kept,
@@ -34,7 +39,7 @@ const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 // which is worth more than any 19 this machine can find: a cube left at 21 loses about 40 points by itself, and one
 // left at 22 about 80. Stage C is the rescue that keeps a hard draw from ever reaching 22, and it runs before
 // stage B so the hunt can never starve it.
-const TOTAL_NODES = 470_000_000;
+const TOTAL_NODES = 500_000_000;
 const SAFETY_NODES = 3_000_000; // per cube, at most 22 moves: the floor nothing can fall through
 const A_NODES = 48_000_000; // per cube, first solution of at most 20 moves
 const C_NODES = 150_000_000; // per cube still above 20, the rescue attempt at 20

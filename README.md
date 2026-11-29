@@ -25,6 +25,7 @@ executions write the same bytes.
 | v0: first ≤ 20 + 10M-node best pass | 16, 20, 20, 20, 19, 20, 20, 19, 20, 20 | 665,843 |
 | v1: faster search + 460M-node staged driver | 16, 19, 19, 20, 18, 19, 20, 19, 19, 20 | 691,184 |
 | v2: incremental writes, floor before hunt, faster phase 1 | 16, 19, 19, 20, 18, 19, 20, 19, 19, 20 | 691,184 |
+| v3: short-circuit phase-1 distance, 500M-node budget | 16, 19, 19, 20, 18, 19, 20, 19, 19, 20 | 691,184 |
 
 Score per cube: 200 + 800 × min(1, par/moves)² when solved, 0 otherwise;
 total = 1,000 × mean over the 10 cubes.

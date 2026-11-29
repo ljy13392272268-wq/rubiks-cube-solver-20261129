@@ -27,6 +27,13 @@
 // its flags folded to constants, and the per-node statistics are counted only where they are free. It is otherwise
 // the same tree in the same order, node for node.
 //
+// v3 turns the inlined distance into a short-circuit chain. Every table's bound is compared against the pass limit
+// as soon as it is read, and the node returns the moment any one of them exceeds it, so the 4.5 MB (twist, flip)
+// table and the 16 MB near table -- the two cache misses that dominate a node -- are never touched for a node an
+// earlier table already rejects. The limit itself is hoisted: pruned means max(...) > min(d1cap - depth,
+// bestLen - depth - 1), the same test the three separate comparisons made. Same tree, same node counts, 1.20x the
+// nodes per second end to end on the practice set (1.45x on an isolated deep pass).
+//
 // Deterministic: every cutoff counts nodes, never the clock. A safety chain outside guarantees an answer.
 
 import { BASIC, Cube } from './cube.mjs';
@@ -209,6 +216,8 @@ const PARITY_MOVE = [
 const PARITY_MOVE1 = new Int8Array(36);
 for (let p = 0; p < 2; p++) for (let m = 0; m < 18; m++) PARITY_MOVE1[p * 18 + m] = PARITY_MOVE[p][m];
 
+const FACE_OF = new Int8Array(18);
+for (let m = 0; m < 18; m++) FACE_OF[m] = (m / 3) | 0;
 const MOVES2 = [0, 1, 2, 4, 7, 9, 10, 11, 13, 16];
 const IN_MOVES2 = new Uint8Array(18);
 for (const m of MOVES2) IN_MOVES2[m] = 1;
@@ -286,6 +295,8 @@ export function initTables({ old = true, tf = true, build = true } = {}) {
     // the slice set (FRtoBR / 24) with its own stride, one lookup per coordinate in the phase-1 inner loop
     T.sliceSet = new Int16Array(N_SLICE1 * 18);
     for (let s = 0; s < N_SLICE1; s++) for (let m = 0; m < 18; m++) T.sliceSet[s * 18 + m] = (T.FRtoBR[s * 24 * 18 + m] / 24) | 0;
+    T.sliceOf = new Int16Array(N_FRtoBR);
+    for (let i = 0; i < N_FRtoBR; i++) T.sliceOf[i] = (i / 24) | 0;
     // the slice permutation with parity folded in, for phase 2
     T.permParity = new Int8Array(N_SLICE2 * 2 * 18);
     for (let s = 0; s < N_SLICE2; s++) for (let p = 0; p < 2; p++) for (let m = 0; m < 18; m++) T.permParity[(s * 2 + p) * 18 + m] = T.FRtoBR[s * 18 + m] * 2 + PARITY_MOVE1[p * 18 + m];
@@ -454,13 +465,17 @@ function phase1(depth, flip, twist, fr, last) {
     stop = true;
     return;
   }
-  const slice = (fr / 24) | 0;
+  const slice = T.sliceOf[fr];
+  const lim = Math.min(d1cap - depth, bestLen - depth - 1);
   const tt = twist * N_SLICE1, ff = flip * N_SLICE1;
-  let d = T.sliceTwist[tt + slice];
-  const b1 = T.sliceFlip[ff + slice];
-  if (b1 > d) d = b1;
   const b2 = T.twistFlip[(twist << 11) + flip];
+  if (b2 > lim) return;
+  let d = T.sliceTwist[tt + slice];
+  if (d > lim) return;
   if (b2 > d) d = b2;
+  const b1 = T.sliceFlip[ff + slice];
+  if (b1 > lim) return;
+  if (b1 > d) d = b1;
   if (d < NEAR_RADIUS + 1) {
     let h = Math.imul(twist, 0x9e3779b1) ^ Math.imul(flip, 0x85ebca77) ^ Math.imul(slice, 0xc2b2ae3d);
     h ^= h >>> 15;
@@ -469,9 +484,8 @@ function phase1(depth, flip, twist, fr, last) {
     const nv = T.near[h & NEAR_MASK];
     const lb = nv === 0 ? NEAR_RADIUS + 1 : nv - 1;
     if (lb > d) d = lb;
+    if (d > lim) return;
   }
-  if (depth + d >= bestLen) return;
-  if (d > d1cap - depth) return;
   if (d === 0) {
     ST.p1++;
     if (depth === 0 || !IN_MOVES2[path[depth - 1]]) leafEval(depth);
@@ -485,7 +499,7 @@ function phase1(depth, flip, twist, fr, last) {
   for (let k = 0; k < n; k++) {
     const m = next[k];
     path[depth] = m;
-    phase1(depth + 1, T.flip[bf + m], T.twist[bt + m], T.FRtoBR[br + m], (m / 3) | 0);
+    phase1(depth + 1, T.flip[bf + m], T.twist[bt + m], T.FRtoBR[br + m], FACE_OF[m]);
     if (stop) return;
   }
 }
