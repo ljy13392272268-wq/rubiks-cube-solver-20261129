@@ -109,10 +109,16 @@ First paragraph of your report AND of your final message: **CAN SUBMIT**
 or **NOT SUBMITTABLE**, with the one-line reason. Then the issue list, if
 any: P0 (blocks submission), P1, P2, trivial — each with the exact
 reproduction (command, file, numbers) that proves it. **No unverified
-items.** Every claim in the report must come with the run or log behind
-it; an item you could not verify ("没验" / "没实测" / "跑不了") is not a
-closed item — say why you could not verify it and what would be needed,
-do not wave it through. A CAN SUBMIT verdict only counts when every
+items — no reason excuses one.** Every claim in the report must come
+with the run or log behind it. If there is an item you could not verify,
+do not report it as open and do not give a reason for leaving it: no
+reason is accepted (no tool, cannot run it, no access, file will not
+open, environment limitation). You must find your own way to solve it —
+write the missing test script, download the kit from the competition
+page, change the method, ask for the file in another form — and report
+results for every item. A review is not complete while its "not
+verified" list is still open, and a version is not submittable while its
+review has open checks. A CAN SUBMIT verdict only counts when every
 item in this round is closed (fixed and verified, or verified as
 not-a-problem with the reason recorded) — small items included.
 
