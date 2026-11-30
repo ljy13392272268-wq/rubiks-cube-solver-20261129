@@ -52,4 +52,4 @@ MAKEFUN_OUTPUT_DIR=out MAKEFUN_REFERENCE_DIR=<kit>/practice/reference \
   MAKEFUN_SCORES_DIR=scores node <kit>/program/scorer/score.ts
 ```
 
-Repo size limit is 1 MiB; this entry is about 76 KB.
+Repo size limit is 1 MiB; this entry is about 78 KB.

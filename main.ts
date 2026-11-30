@@ -1,5 +1,13 @@
-// rubiks-cube-solver-01 entry, v7: v6's inverse probe, plus one depth-14 inverse arm for a cube the depth-13 pass
-// leaves at 19, paid for out of the probe's own cap.
+// rubiks-cube-solver-01 entry, v10 (round 13): v9's stage ladder with the depth-12 inverse probe widened by one cap
+// and one cheap second frame. Nothing else in the driver changed.
+//   I12_NODES 3M -> 4M: the pass loses hits that land just past 3M (set 3's i003, 19 -> 18 at 3.9M; fresh set 7's
+//   i009, 20 -> 17). 4M/5M/6M score identically on all seven sets, so the cap sits on a plateau, not an edge.
+//   I12B: one extra depth-12 inverse frame (2) at 1.5M a cube for whatever the pass leaves at 19 or worse.
+// Seven sets: 5,320,731 -> 5,339,219 (+18,488), no set regresses (set 2 +6,479, set 3 +12,009). Fresh sets: set 7 and
+// set 8 unchanged or better (see CHANGES-round13.md).
+//
+// v9 (unchanged by this round): v7's inverse probe, plus one depth-14 inverse arm for a cube the depth-13 pass
+// leaves at 19, plus the leftover-budget K17 arm and its second frame.
 //
 // v6 (round 6) added the inverse-cube probe: solving the inverse cube asks for a solution whose *last* moves are phase-2
 // moves, which is a different tree from every forward frame and much cheaper where it answers. Round 7 measured what it
@@ -64,6 +72,8 @@ const A_NODES = 9_000_000; // per cube per group, the 20 floor (a first solution
 const C_NODES = 60_000_000; // per cube still above 20, the rescue attempt at 20
 const P_NODES = 8_200_000; // per cube per group, the probe arm at 19 (one frame from each of the 3 axis groups)
 const D_NODES = 28_000_000; // per cube still above 18, the long attempt at 19 in the base frame
+// G_NODES stays 28M: 32M was measured (+4,861 on set 1 alone) but rejected — with I12B it leaves a one-point
+// window and scores worse (5,326,265 vs 5,339,219). See CHANGES-round13.md.
 const G_NODES = 28_000_000; // per cube still above 19, one more frame of the sweep, at 19
 const TARGET = 19;
 
@@ -210,7 +220,15 @@ for (const c of cubes) {
 // The inverse probe: solve the inverse cube (a solution whose first moves are phase-2 moves). Two depths: a cheap
 // depth-12 pass and a depth-13 pass for the cubes it leaves at 19 or worse.
 const I12 = [15];
-const I12_NODES = 3_000_000;
+// 3M -> 4M (round 13). The depth-12 inverse pass is the cheapest tree that answers a cube the forward frames leave at
+// 19-20, and at 3M a hit that lands just past the cap is lost: set 3's i003 (19 -> 18 at 3.9M) and fresh set 7's i009
+// (L 18, 20 -> 17) are both inside 4M and outside 3M. 4M, 5M and 6M score identically on all seven sets, so the cap
+// sits at the bottom of a measured plateau, not on an edge.
+const I12_NODES = 4_000_000;
+// A second, cheap depth-12 inverse frame for whatever the first pass leaves at 19 or worse (round 13). A cube the
+// forward frames leave at 19-20 often answers in a second inverse frame within a couple of million nodes: set 2's i009
+// and i010 (19 -> 18), set 3's i003 and i009 (19 -> 18). 1.5M a cube keeps the whole arm inside the budget the D stage
+// needs (a 4M second frame costs set 2 its i004 16), and frames 2 and 8 both pay on the seven sets; frame 2 is kept.
 const I13 = [15, 1];
 const I13_NODES = 14_000_000;
 const I_BUDGET = 300_000_000;
@@ -228,6 +246,16 @@ for (const c of cubes) {
     const cap = Math.min(I12_NODES, invRoom());
     if (cap < 1_000_000) break;
     invArm(c, r, { mode: 'single', d1max: 12, maxLength: TARGET, initLen: TARGET + 1, nodes: cap }, 'I12');
+  }
+}
+const I12B = [2];
+const I12B_NODES = 1_500_000;
+for (const r of I12B) {
+  for (const c of cubes) {
+    if (atMost(c.id, TARGET - 1)) continue;
+    const cap = Math.min(I12B_NODES, invRoom());
+    if (cap < 500_000) break;
+    invArm(c, r, { mode: 'single', d1max: 12, maxLength: TARGET, initLen: TARGET + 1, nodes: cap }, 'I12B');
   }
 }
 for (const c of cubes) {
