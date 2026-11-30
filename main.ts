@@ -282,8 +282,10 @@ for (const c of deepest) {
 // lives at phase-1 depth 14 (round 9: i008's 17 at crossing depth 14), and a depth-14 pass *queried at maxLength 17* over
 // the first 20M nodes answers such a cube on 3 of 6 self-drawn sets (18 -> 16 twice, 18 -> 17 once). Run here, after
 // every other stage, it can only spend budget those stages did not use: on practice they use all 520M, so this arm never
-// runs there and the practice answers are byte-identical. Frame 4 is the frame the round-9 sweep found it firing in.
-const K_FRAMES = [4];
+// runs there and the practice answers are byte-identical. Frames 4 and 6 are the frames the round-10 sweep found it firing in
+// (frame 4: set 2 i001 and set 6 i002; frame 6: set 3 i010); the arm tries frame 4 first and frame 6 only if frame 4
+// did not improve the cube.
+const K_FRAMES = [4, 6];
 const K_NODES = 20_000_000;
 for (const c of cubes) {
   if (best.get(c.id)?.length !== 18) continue;
